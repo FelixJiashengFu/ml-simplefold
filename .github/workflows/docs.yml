@@ -1,0 +1,73 @@
+name: docs
+
+# Keeps the bilingual explainer honest: every formula has to typeset, every
+# Mermaid diagram has to parse, and every heading link and image has to resolve.
+# The Markdown checker has tests of its own. None of this needs model weights or a GPU.
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "bench/**"  # the three check_* scripts, and the scripts the README links to
+      - "tests/test_check_docs.py"
+      - "package.json"
+      - "package-lock.json"  # npm ci fails when it drifts from package.json
+      # check_docs.py checks that every file the two documents link to or show exists
+      - "assets/**"
+      - "simplefold2/**"
+      - "examples/**"
+      - "LICENSE*"
+      - "ACKNOWLEDGEMENTS"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "bench/**"
+      - "tests/test_check_docs.py"
+      - "package.json"
+      - "package-lock.json"
+      - "assets/**"
+      - "simplefold2/**"
+      - "examples/**"
+      - "LICENSE*"
+      - "ACKNOWLEDGEMENTS"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          # jsdom 31 needs node >= 22.22.2; without this the runner may use an older cached 22.x
+          check-latest: true
+
+      - name: Install the checkers
+        run: npm ci --no-audit --no-fund
+
+      - name: Test the Markdown checker
+        run: python tests/test_check_docs.py
+
+      - name: Headings, anchors, images and tables
+        run: python bench/check_docs.py README.md docs/ARCHITECTURE.md
+
+      - name: Typeset every formula with MathJax
+        run: node bench/check_math.mjs README.md docs/ARCHITECTURE.md
+
+      - name: Parse every Mermaid diagram
+        run: node bench/check_mermaid.mjs README.md docs/ARCHITECTURE.md

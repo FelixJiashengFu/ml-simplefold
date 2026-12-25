@@ -6,3 +6,15 @@ dist/
 .pytest_cache/
 .venv/
 *.DS_Store
+
+# local tooling for the checks in bench/ (see docs/ARCHITECTURE.md)
+node_modules/
+.npmcache/
+.uvcache/
+.uvpython/
+.pydeps/
+.pydeps312/
+
+# benchmark output: machine-specific, the numbers that matter are in the docs
+bench/results_*.json
+predictions/
