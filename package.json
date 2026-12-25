@@ -1,0 +1,15 @@
+{
+  "name": "simplefold2-doc-checks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local checkers for the bilingual explainer: MathJax typesetting and Mermaid parsing. Not part of the simplefold2 Python package.",
+  "type": "module",
+  "scripts": {
+    "check": "node bench/check_math.mjs README.md docs/ARCHITECTURE.md && node bench/check_mermaid.mjs README.md docs/ARCHITECTURE.md"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "mathjax-full": "^3.2.1",
+    "mermaid": "^13.0.0"
+  }
+}
