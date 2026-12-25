@@ -178,6 +178,64 @@ def calculate_iptm(
     return iptm[..., has_frame].max(dim=-1).values
 
 
+def _chain_pair_iptm(
+    pae_prob: torch.Tensor,
+    has_frame: torch.Tensor,
+    mask_i: torch.Tensor,
+    mask_j: torch.Tensor,
+    bin_center: torch.Tensor,
+    eps: float = 1e-8,
+) -> torch.Tensor:
+    """ipTM of one pair of chains, scored as a two-chain system of its own tokens.
+
+    Returns what ``calculate_iptm`` returns for ``token_mask = mask_i | mask_j``, without building
+    the (n, n, bins) slice of ``pae_prob`` that call builds. Only the two inter-chain blocks can
+    reach the result (the interface mask zeroes every intra-chain entry), so only those are read,
+    with one gather per block (two in all, ``2 * n_i * n_j * bins`` values together), and only
+    those get the per-bin weighted sum. They are scattered into an (n, n) matrix of zeros, so the
+    final masked reduction runs over the same shape as in ``calculate_iptm``.
+
+    How equal: on CPU the result is bit-identical to ``calculate_iptm`` in every layout tried
+    (``tests/test_chain_pair_iptm.py``). On other backends the bin sum may differ in the last
+    float32 bits, because it runs on a tensor of a different shape and PyTorch does not fix the
+    order of a reduction across shapes. One input behaves differently: NaN or inf inside an
+    intra-chain block makes ``calculate_iptm`` return NaN (``nan * 0``); here it is never read.
+
+    ``bin_center`` is passed in so that it is built once per structure rather than once per pair.
+    """
+    sel = (mask_i | mask_j).nonzero().flatten()
+    n = int(sel.numel())
+    frame_sel = has_frame[sel]
+    if not bool(frame_sel.any()):
+        return torch.zeros(size=pae_prob.shape[:-3], device=pae_prob.device)
+
+    ptm_norm = 1.24 * (max(n, 19) - 15) ** (1 / 3) - 1.8
+    per_bin_weight = 1 / (1 + (bin_center / ptm_norm) ** 2)
+
+    in_i = mask_i[sel]
+    pos_i = in_i.nonzero().flatten()
+    pos_j = (~in_i).nonzero().flatten()
+
+    # the dtype ``(pae_prob * per_bin_weight)`` has: float32 for half-precision input
+    token_token_ptm = torch.zeros(
+        pae_prob.shape[:-3] + (n, n),
+        dtype=torch.result_type(pae_prob, per_bin_weight),
+        device=pae_prob.device,
+    )
+    for rows, cols in ((pos_i, pos_j), (pos_j, pos_i)):
+        if rows.numel() == 0 or cols.numel() == 0:
+            continue
+        block = pae_prob[..., sel[rows].unsqueeze(-1), sel[cols].unsqueeze(0), :]
+        token_token_ptm[..., rows.unsqueeze(-1), cols.unsqueeze(0)] = (
+            block * per_bin_weight
+        ).sum(dim=-1)
+
+    is_diff_chain = in_i[None, :] != in_i[:, None]
+    mask = is_diff_chain & frame_sel[None, :]
+    iptm = (token_token_ptm * mask).sum(dim=-1) / (eps + mask.sum(dim=-1))
+    return iptm[..., frame_sel].max(dim=-1).values
+
+
 def compute_chain_pair_iptm_matrix(
     pae_prob: torch.Tensor,
     has_frame: torch.Tensor,
@@ -193,6 +251,11 @@ def compute_chain_pair_iptm_matrix(
     Returns ``matrix`` (B, C, C), symmetric with a zero diagonal, and ``chain_ids`` (the asym
     ids of the C chains that have a frame). With ``is_ligand``, also ``chain_is_ligand``: a chain
     is a ligand when at least half of its tokens are ligand tokens.
+
+    Each pair is scored by ``_chain_pair_iptm``, which returns what ``calculate_iptm`` returns for
+    the pair (bit-identical on CPU; see its docstring for the other backends) while reading only
+    the two inter-chain blocks of ``pae_prob``. The matrix feeds the ``chain_pair_iptm`` and
+    ``ligand_iptm`` entries of the confidence summary; it does not enter the ranking score.
     """
     has_frame = has_frame.bool()
     device = pae_prob.device
@@ -203,11 +266,13 @@ def compute_chain_pair_iptm_matrix(
         return {"matrix": torch.zeros(batch_shape + (0, 0), device=device), "chain_ids": []}
 
     chain_masks = [asym_id == cid for cid in chain_ids]
+    bin_center = get_bin_centers(min_bin, max_bin, no_bins).to(device)
     matrix = torch.zeros(batch_shape + (n_chains, n_chains), device=device)
     for i in range(n_chains):
         for j in range(i + 1, n_chains):
-            value = calculate_iptm(pae_prob, has_frame, asym_id, min_bin, max_bin, no_bins,
-                                   token_mask=chain_masks[i] | chain_masks[j], eps=eps)
+            value = _chain_pair_iptm(
+                pae_prob, has_frame, chain_masks[i], chain_masks[j], bin_center, eps=eps
+            )
             matrix[..., i, j] = value
             matrix[..., j, i] = value
 
