@@ -21,6 +21,8 @@
 >
 > 📖 **逐文件、逐组件的完整架构文档 · Full architecture walkthrough, file by file and component by component: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**
 
+<a href="https://github.com/FelixJiashengFu/ml-simplefold#start-of-content" title="打开仓库后，点击右上角的 Star"><img src=".github/star-zh.svg" width="198" height="36" alt="给这个 Fork 点星 · ml-simplefold"></a>
+
 每节先中文、后英文（**EN**）。式号（式 3.1、附录里的式 B.2 等）指论文自己的编号，代码写成 `文件::函数`。
 
 **EN** · Each section is in Chinese first, then English (**EN**). Equation numbers (Eq. 3.1, or Eq. B.2 in the appendix) are the paper's own; code is cited as `file::function`.
